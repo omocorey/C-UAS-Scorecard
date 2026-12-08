@@ -1,0 +1,6 @@
+numpy
+pandas
+matplotlib
+pyyaml
+openpyxl   # only for reading .xlsx truth logs
+# soundfile  # optional: float/24-bit/FLAC audio

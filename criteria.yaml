@@ -1,0 +1,183 @@
+# =====================================================================
+#  "GOOD ENOUGH" CRITERIA FOR AN ACOUSTIC C-UAS DETECTOR
+# =====================================================================
+#  Every number below is a PROPOSAL. Confirm or change each one with the
+#  client (PAE Fires) and record the decision in the "rationale" field.
+#  The scorecard reads this file. Change the numbers here, not in the code.
+#
+#  Two kinds of criteria (see the project slide):
+#   * hard_constraints   - every one must pass, or the system is NOT good enough.
+#   * competing_measures - designs compete on these. Each is scored from
+#                          0 (at its threshold) to 1 (at its objective), then
+#                          combined using the weights.
+#  report_only metrics appear on the scorecard but never decide pass/fail.
+# =====================================================================
+
+criteria_version: "0.1-proposed"
+
+# Banner printed at the top and bottom of every scorecard (e.g. the marking
+# your real field data requires). Leave empty for none.
+report_marking: "CUI"
+
+# ---------------------------------------------------------------------
+# Operating point: the threshold all criteria are judged at.
+#   fa_matched : the scorer chooses, for each system, the threshold that gives
+#                the highest recall while keeping false alarms per hour at or
+#                below fa_per_hour_target. Every system is compared at the SAME
+#                false-alarm rate, so the comparison is fair.
+#   delivered  : use the threshold the developer delivered (the adapter's
+#                DEFAULT_THRESHOLD, or 0.5).
+# Both are always shown on the scorecard. This setting picks which one is judged.
+# ---------------------------------------------------------------------
+operating_point:
+  method: fa_matched
+  fa_per_hour_target: 1.0
+
+# Pd = probability of detection. This is the fraction of time the drone is
+# present at a given range that the system is alarming. The detection range is
+# the farthest range bin where Pd stays at or above this value in that bin and
+# every closer bin.
+pd_required: 0.9
+
+# How detector windows become alarms
+alarm_logic:
+  min_consecutive_windows: 1   # windows in a row above threshold before an alarm is declared
+  truth_tolerance_s: 2.0       # slack around hand-logged drone start/stop times
+  min_window_overlap: 0.5      # fraction of a window that must be drone (or no-drone) to label it
+
+# Bins used for the breakdowns
+range_bins_m: [0, 50, 100, 150, 200, 300, 400, 600, 1000]
+wind_bins_mps: [0, 3, 6, 100]
+wind_labels: [calm, moderate, high]
+snr_bins_db: [-30, -20, -15, -10, -5, 0, 5, 10, 20, 40]
+min_samples_per_bin: 20        # bins with fewer windows than this are shown greyed out and not trusted
+
+# If your data-collection sheet uses different column names, map them here:
+#   our_name: your_name
+truth_column_map: {}
+#  e.g.
+#  recording_id: "File Name"
+#  t_start_s: "Start (s)"
+#  wind_mps: "Wind Speed (m/s)"
+
+# ---------------------------------------------------------------------
+# HARD CONSTRAINTS: all must pass
+#   op: ">=" or "<=" or "=="
+#   A proportion or rate passes as DEMONSTRATED only when its 95% confidence
+#   bound also clears the line. Otherwise it is marked "met, not demonstrated",
+#   meaning it needs more data.
+# ---------------------------------------------------------------------
+hard_constraints:
+  - id: H1
+    name: Test data never used in training
+    metric: leakage_free
+    op: "=="
+    value: true
+    rationale: Results on data the model has already seen are not evidence of field performance.
+
+  - id: H2
+    name: False alarms per hour (at operating point)
+    metric: fa_per_hour
+    op: "<="
+    value: 1.0
+    rationale: PROPOSED. An operator who gets more than about one false alarm an hour starts to ignore the sensor.
+
+  - id: H3
+    name: Detection range at stated false-alarm rate (m)
+    metric: detection_range_m
+    op: ">="
+    value: 150
+    rationale: PROPOSED. A Group 1 quadcopter at ~15 m/s covers 150 m in ~10 s, the minimum useful cueing time.
+
+  - id: H4
+    name: Recall (share of drone time detected)
+    metric: recall
+    op: ">="
+    value: 0.80
+    rationale: PROPOSED. Missing a drone is the costliest error.
+
+  - id: H5
+    name: Precision (share of alarms that are real)
+    metric: precision
+    op: ">="
+    value: 0.80
+    rationale: PROPOSED. Precision depends on how common drones are in the test set; H2 is the field-relevant false-alarm check.
+
+  - id: H6
+    name: Detection range in high wind (m)
+    metric: detection_range_m@wind=high
+    op: ">="
+    value: 50
+    rationale: PROPOSED. AY26 degraded badly in wind; the node must still work close in when it is windy.
+
+  - id: H7
+    name: Runs at least as fast as real time
+    metric: real_time_factor
+    op: "<="
+    value: 1.0
+    rationale: Compute time divided by audio time. Above 1.0 the node falls behind live audio. Checked only when the scorer runs the model itself.
+
+# ---------------------------------------------------------------------
+# COMPETING MEASURES: scored 0 at threshold to 1 at objective
+#   direction: higher (bigger is better) or lower (smaller is better)
+# ---------------------------------------------------------------------
+competing_measures:
+  - id: C1
+    name: Detection range (m)
+    metric: detection_range_m
+    direction: higher
+    threshold: 150
+    objective: 400
+    weight: 0.30
+
+  - id: C2
+    name: Median warning time before closest approach (s)
+    metric: median_warning_time_s
+    direction: higher
+    threshold: 10
+    objective: 30
+    weight: 0.20
+
+  - id: C3
+    name: F1 score
+    metric: f1
+    direction: higher
+    threshold: 0.80
+    objective: 0.95
+    weight: 0.15
+
+  - id: C4
+    name: False alarms per hour
+    metric: fa_per_hour
+    direction: lower
+    threshold: 1.0
+    objective: 0.1
+    weight: 0.15
+
+  - id: C5
+    name: Minimum detectable SNR (dB)
+    metric: min_detectable_snr_db
+    direction: lower
+    threshold: 0
+    objective: -10
+    weight: 0.10
+
+  - id: C6
+    name: Range kept in high wind (high-wind range / calm range)
+    metric: wind_range_retention
+    direction: higher
+    threshold: 0.5
+    objective: 0.9
+    weight: 0.10
+
+# Shown on the scorecard, never decides pass/fail.
+report_only:
+  - metric: accuracy
+    why: >
+      Accuracy rewards a system for saying "no drone" when drones are rare. If drones
+      are present 5% of the time, a detector that never alarms scores 95% accuracy.
+      It is shown because people ask for it; use F1, recall, and false alarms per hour to judge.
+  - metric: balanced_accuracy
+    why: The average of recall and specificity, so it doesn't change with how often drones appear in the data.
+  - metric: specificity
+    why: The share of no-drone time correctly left quiet.
